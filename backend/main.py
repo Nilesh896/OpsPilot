@@ -1,0 +1,488 @@
+
+import json
+import jwt
+import sqlite3
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import OAuth2PasswordBearer
+from backend.risk_engine import investigate_transaction
+from pydantic import BaseModel, EmailStr
+from backend.auth import (
+    verify_password,
+    create_access_token,
+    decode_access_token,
+)
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = BASE_DIR / "data" / "opspilot.db"
+
+app = FastAPI(title="OpsPilot API", version="1.0.0")
+
+oauth2_scheme = OAuth2PasswordBearer(
+    tokenUrl="/api/auth/login"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def get_db():
+    if not DB_PATH.exists():
+        raise FileNotFoundError(f"Database not found: {DB_PATH}")
+
+    conn = sqlite3.connect(str(DB_PATH))
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def get_current_user(token: str = Depends(oauth2_scheme)):
+    try:
+        payload = decode_access_token(token)
+        user_id = int(payload["sub"])
+    except (jwt.InvalidTokenError, KeyError, ValueError, TypeError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    conn = get_db()
+
+    try:
+        user = conn.execute(
+            """
+            SELECT id, username, email, role, is_active
+            FROM users
+            WHERE id = ?
+            """,
+            (user_id,)
+        ).fetchone()
+
+        if user is None or not user["is_active"]:
+            raise HTTPException(
+                status_code=401,
+                detail="User not found or inactive"
+            )
+
+        return dict(user)
+
+    finally:
+        conn.close()
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+def initialize_database():
+    conn = get_db()
+
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS investigation_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                transaction_id INTEGER NOT NULL,
+                investigation_json TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                ),
+                FOREIGN KEY (transaction_id) REFERENCES transactions(id)
+            )
+        """)
+
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_investigation_transaction
+            ON investigation_history(transaction_id)
+        """)
+
+        columns = conn.execute(
+            "PRAGMA table_info(investigation_history)"
+        ).fetchall()
+
+        column_names = [column["name"] for column in columns]
+
+        if "status" not in column_names:
+            conn.execute("""
+                ALTER TABLE investigation_history
+                ADD COLUMN status TEXT NOT NULL DEFAULT 'Pending'
+            """)
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (
+                    role IN ('Analyst', 'Manager', 'Admin')
+                ),
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT (
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                )
+            )
+        """)
+
+        conn.commit()
+
+    finally:
+        conn.close()
+
+
+@app.on_event("startup")
+def startup_event():
+    initialize_database()
+
+
+@app.post("/api/auth/login")
+def login(user: LoginRequest):
+    conn = get_db()
+
+    try:
+        row = conn.execute(
+            """
+            SELECT id, username, email, password_hash, role, is_active
+            FROM users
+            WHERE email = ?
+            """,
+            (user.email,)
+        ).fetchone()
+
+        if row is None or not verify_password(
+            user.password,
+            row["password_hash"]
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid email or password"
+            )
+
+        if not row["is_active"]:
+            raise HTTPException(
+                status_code=403,
+                detail="Account is inactive"
+            )
+
+        token = create_access_token(
+            user_id=row["id"],
+            role=row["role"]
+        )
+
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "user": {
+                "id": row["id"],
+                "username": row["username"],
+                "email": row["email"],
+                "role": row["role"]
+            }
+        }
+
+    finally:
+        conn.close()
+
+
+@app.get("/api/auth/me")
+def get_my_profile(current_user: dict = Depends(get_current_user)):
+    return {
+        "user": current_user
+    }
+
+
+@app.get("/")
+def home():
+    return {"message": "Welcome to OpsPilot API"}
+
+
+@app.get("/health")
+def health():
+    return {"status": "healthy"}
+
+
+@app.get("/api/dashboard")
+def dashboard():
+    conn = get_db()
+    try:
+        total = conn.execute(
+            "SELECT COUNT(*) FROM transactions"
+        ).fetchone()[0]
+
+        fraud = conn.execute(
+            "SELECT COUNT(*) FROM transactions WHERE isFraud = 1"
+        ).fetchone()[0]
+
+        normal = total - fraud
+
+        total_amount = conn.execute(
+            "SELECT COALESCE(SUM(amount), 0) FROM transactions"
+        ).fetchone()[0]
+
+        types = conn.execute("""
+            SELECT type, COUNT(*) AS count
+            FROM transactions
+            GROUP BY type
+        """).fetchall()
+
+        return {
+            "total_transactions": total,
+            "fraud_count": fraud,
+            "normal_count": normal,
+            "total_amount": round(total_amount, 2),
+            "fraud_rate": round((fraud / total * 100), 2) if total else 0,
+            "transaction_types": [
+                dict(row) for row in types
+            ],
+        }
+    finally:
+        conn.close()
+
+
+
+
+@app.get("/api/transactions")
+def get_transactions(
+    limit: int = Query(10, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    transaction_type: str | None = None,
+    fraud_only: bool = False,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+    search: str | None = None,
+):
+    conn = get_db()
+    try:
+        where = " WHERE 1=1"
+        filter_params = []
+
+        if transaction_type:
+            where += " AND type = ?"
+            filter_params.append(transaction_type.upper())
+
+        if fraud_only:
+            where += " AND isFraud = 1"
+
+        if min_amount is not None:
+            where += " AND amount >= ?"
+            filter_params.append(min_amount)
+
+        if max_amount is not None:
+            where += " AND amount <= ?"
+            filter_params.append(max_amount)
+
+        if search:
+            where += " AND (nameOrig LIKE ? OR nameDest LIKE ?)"
+            filter_params.extend([
+                f"%{search}%",
+                f"%{search}%"
+            ])
+
+        total = conn.execute(
+            "SELECT COUNT(*) FROM transactions" + where,
+            filter_params
+        ).fetchone()[0]
+
+        query = (
+            "SELECT * FROM transactions"
+            + where
+            + " ORDER BY id LIMIT ? OFFSET ?"
+        )
+
+        rows = conn.execute(
+            query,
+            filter_params + [limit, offset]
+        ).fetchall()
+
+        return {
+            "total": total,
+            "count": len(rows),
+            "limit": limit,
+            "offset": offset,
+            "transactions": [dict(row) for row in rows],
+        }
+
+    finally:
+        conn.close()
+
+
+@app.get("/api/transactions/{transaction_id}")
+def get_transaction(transaction_id: int):
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT * FROM transactions WHERE id = ?",
+            (transaction_id,)
+        ).fetchone()
+
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Transaction not found"
+            )
+
+        return dict(row)
+
+    finally:
+        conn.close()
+@app.get("/api/transactions/{transaction_id}/investigate")
+def investigate(transaction_id: int):
+    conn = get_db()
+
+    try:
+        row = conn.execute(
+            "SELECT * FROM transactions WHERE id = ?",
+            (transaction_id,)
+        ).fetchone()
+
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Transaction not found"
+            )
+
+        transaction = dict(row)
+
+        result = investigate_transaction(transaction)
+
+        conn.execute(
+            """
+            INSERT INTO investigation_history (
+                transaction_id,
+                investigation_json
+            )
+            VALUES (?, ?)
+            """,
+            (
+                transaction_id,
+                json.dumps(result)
+            )
+        )
+
+        conn.commit()
+
+        return {
+            "transaction_id": transaction_id,
+            "investigation": result
+        }
+
+    finally:
+        conn.close()
+@app.get("/api/investigations")
+def get_investigation_history(
+    transaction_id: int | None = None,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0)
+):
+
+
+    conn = get_db()
+
+    try:
+        query = """
+            SELECT id, transaction_id, investigation_json, created_at, status
+            FROM investigation_history
+        """
+
+        params = []
+
+        if transaction_id is not None:
+            query += " WHERE transaction_id = ?"
+            params.append(transaction_id)
+
+        total_query = "SELECT COUNT(*) FROM investigation_history"
+
+        if transaction_id is not None:
+            total_query += " WHERE transaction_id = ?"
+
+        total = conn.execute(
+            total_query,
+            [transaction_id] if transaction_id is not None else []
+        ).fetchone()[0]
+
+        query += " ORDER BY id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+
+        rows = conn.execute(query, params).fetchall()
+
+        return {
+            "total": total,
+            "count": len(rows),
+            "limit": limit,
+            "offset": offset,
+            "investigations": [
+                {
+                    "id": row["id"],
+                    "transaction_id": row["transaction_id"],
+                    "investigation": json.loads(
+                        row["investigation_json"]
+                    ),
+                    "created_at": row["created_at"],
+                    "status": row["status"]
+                }
+                for row in rows
+            ]
+        }
+
+    finally:
+        conn.close()
+
+
+@app.patch("/api/investigations/{investigation_id}/status")
+def update_investigation_status(
+    investigation_id: int,
+    status: str
+):
+    allowed_statuses = [
+        "Pending",
+        "Reviewed",
+        "Escalated",
+        "Resolved"
+    ]
+
+    if status not in allowed_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid status"
+        )
+
+    conn = get_db()
+
+    try:
+        existing = conn.execute(
+            "SELECT id FROM investigation_history WHERE id = ?",
+            (investigation_id,)
+        ).fetchone()
+
+        if existing is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Investigation not found"
+            )
+
+        conn.execute(
+            """
+            UPDATE investigation_history
+            SET status = ?
+            WHERE id = ?
+            """,
+            (status, investigation_id)
+        )
+
+        conn.commit()
+
+        return {
+            "message": "Investigation status updated successfully",
+            "investigation_id": investigation_id,
+            "status": status
+        }
+
+    finally:
+        conn.close()
