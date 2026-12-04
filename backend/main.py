@@ -6,10 +6,11 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from backend.risk_engine import investigate_transaction
 from pydantic import BaseModel, EmailStr
 from backend.auth import (
+    hash_password,
     verify_password,
     create_access_token,
     decode_access_token,
@@ -20,9 +21,7 @@ DB_PATH = BASE_DIR / "data" / "opspilot.db"
 
 app = FastAPI(title="OpsPilot API", version="1.0.0")
 
-oauth2_scheme = OAuth2PasswordBearer(
-    tokenUrl="/api/auth/login"
-)
+security = HTTPBearer()
 
 app.add_middleware(
     CORSMiddleware,
@@ -42,7 +41,10 @@ def get_db():
     return conn
 
 
-def get_current_user(token: str = Depends(oauth2_scheme)):
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    token = credentials.credentials
     try:
         payload = decode_access_token(token)
         user_id = int(payload["sub"])
@@ -77,9 +79,29 @@ def get_current_user(token: str = Depends(oauth2_scheme)):
         conn.close()
 
 
+def require_roles(*allowed_roles):
+    def role_checker(current_user: dict = Depends(get_current_user)):
+        if current_user["role"] not in allowed_roles:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to perform this action"
+            )
+
+        return current_user
+
+    return role_checker
+
+
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class UserCreate(BaseModel):
+    username: str
+    email: EmailStr
+    password: str
+    role: str
 
 
 def initialize_database():
@@ -191,6 +213,195 @@ def login(user: LoginRequest):
         conn.close()
 
 
+@app.post("/api/users")
+def create_user(
+    user: UserCreate,
+    current_user: dict = Depends(require_roles("Admin"))
+):
+    allowed_roles = ["Analyst", "Manager", "Admin"]
+
+    if user.role not in allowed_roles:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid role"
+        )
+
+    if len(user.password) < 12:
+        raise HTTPException(
+            status_code=400,
+            detail="Password must be at least 12 characters"
+        )
+
+    conn = get_db()
+
+    try:
+        conn.execute(
+            """
+            INSERT INTO users (
+                username, email, password_hash, role
+            )
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                user.username,
+                user.email,
+                hash_password(user.password),
+                user.role
+            )
+        )
+
+        conn.commit()
+
+        return {
+            "message": "User created successfully",
+            "username": user.username,
+            "email": user.email,
+            "role": user.role
+        }
+
+    except sqlite3.IntegrityError:
+        raise HTTPException(
+            status_code=409,
+            detail="Username or email already exists"
+        )
+
+    finally:
+        conn.close()
+
+
+@app.get("/api/users")
+def get_users(
+    current_user: dict = Depends(require_roles("Admin"))
+):
+    conn = get_db()
+
+    try:
+        rows = conn.execute(
+            """
+            SELECT
+                id,
+                username,
+                email,
+                role,
+                is_active,
+                created_at
+            FROM users
+            ORDER BY id
+            """
+        ).fetchall()
+
+        return {
+            "total_users": len(rows),
+            "users": [dict(row) for row in rows]
+        }
+
+    finally:
+        conn.close()
+
+
+@app.patch("/api/users/{user_id}/status")
+def update_user_status(
+    user_id: int,
+    is_active: int,
+    current_user: dict = Depends(require_roles("Admin"))
+):
+    if is_active not in [0, 1]:
+        raise HTTPException(
+            status_code=400,
+            detail="is_active must be 0 or 1"
+        )
+
+    conn = get_db()
+
+    try:
+        user = conn.execute(
+            "SELECT id FROM users WHERE id = ?",
+            (user_id,)
+        ).fetchone()
+
+        if user is None:
+            raise HTTPException(
+                status_code=404,
+                detail="User not found"
+            )
+
+        if user_id == current_user["id"] and is_active == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="You cannot deactivate your own account"
+            )
+
+        conn.execute(
+            """
+            UPDATE users
+            SET is_active = ?
+            WHERE id = ?
+            """,
+            (is_active, user_id)
+        )
+
+        conn.commit()
+
+        return {
+            "message": "User status updated successfully",
+            "user_id": user_id,
+            "is_active": is_active,
+            "status": "Active" if is_active == 1 else "Deactivated"
+        }
+
+    finally:
+        conn.close()
+
+
+@app.patch("/api/users/{user_id}/role")
+def update_user_role(
+    user_id: int,
+    role: str,
+    current_user: dict = Depends(require_roles("Admin"))
+):
+    allowed_roles = ["Analyst", "Manager", "Admin"]
+
+    if role not in allowed_roles:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid role"
+        )
+
+    conn = get_db()
+
+    try:
+        user = conn.execute(
+            "SELECT id FROM users WHERE id = ?",
+            (user_id,)
+        ).fetchone()
+
+        if user is None:
+            raise HTTPException(
+                status_code=404,
+                detail="User not found"
+            )
+
+        conn.execute(
+            """
+            UPDATE users
+            SET role = ?
+            WHERE id = ?
+            """,
+            (role, user_id)
+        )
+
+        conn.commit()
+
+        return {
+            "message": "User role updated successfully",
+            "user_id": user_id,
+            "role": role
+        }
+
+    finally:
+        conn.close()
+
+
 @app.get("/api/auth/me")
 def get_my_profile(current_user: dict = Depends(get_current_user)):
     return {
@@ -209,7 +420,11 @@ def health():
 
 
 @app.get("/api/dashboard")
-def dashboard():
+def get_dashboard(
+    current_user: dict = Depends(
+        require_roles("Analyst", "Manager", "Admin")
+    )
+):
     conn = get_db()
     try:
         total = conn.execute(
@@ -250,6 +465,9 @@ def dashboard():
 
 @app.get("/api/transactions")
 def get_transactions(
+    current_user: dict = Depends(
+        require_roles("Analyst", "Manager", "Admin")
+    ),
     limit: int = Query(10, ge=1, le=100),
     offset: int = Query(0, ge=0),
     transaction_type: str | None = None,
@@ -314,7 +532,12 @@ def get_transactions(
 
 
 @app.get("/api/transactions/{transaction_id}")
-def get_transaction(transaction_id: int):
+def get_transaction(
+    transaction_id: int,
+    current_user: dict = Depends(
+        require_roles("Analyst", "Manager", "Admin")
+    )
+):
     conn = get_db()
     try:
         row = conn.execute(
@@ -332,8 +555,13 @@ def get_transaction(transaction_id: int):
 
     finally:
         conn.close()
-@app.get("/api/transactions/{transaction_id}/investigate")
-def investigate(transaction_id: int):
+@app.post("/api/transactions/{transaction_id}/investigate")
+def investigate(
+    transaction_id: int,
+    current_user: dict = Depends(
+        require_roles("Analyst", "Manager", "Admin")
+    )
+):
     conn = get_db()
 
     try:
@@ -379,7 +607,10 @@ def investigate(transaction_id: int):
 def get_investigation_history(
     transaction_id: int | None = None,
     limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0)
+    offset: int = Query(0, ge=0),
+    current_user: dict = Depends(
+        require_roles("Analyst", "Manager", "Admin")
+    )
 ):
 
 
@@ -435,10 +666,14 @@ def get_investigation_history(
         conn.close()
 
 
+
 @app.patch("/api/investigations/{investigation_id}/status")
 def update_investigation_status(
     investigation_id: int,
-    status: str
+    status: str,
+    current_user: dict = Depends(
+        require_roles("Analyst", "Manager", "Admin")
+    )
 ):
     allowed_statuses = [
         "Pending",
@@ -451,6 +686,18 @@ def update_investigation_status(
         raise HTTPException(
             status_code=400,
             detail="Invalid status"
+        )
+
+    role_permissions = {
+        "Analyst": ["Reviewed", "Escalated"],
+        "Manager": ["Reviewed", "Escalated", "Resolved"],
+        "Admin": allowed_statuses
+    }
+
+    if status not in role_permissions[current_user["role"]]:
+        raise HTTPException(
+            status_code=403,
+            detail="Your role does not have permission to set this status"
         )
 
     conn = get_db()
