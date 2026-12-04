@@ -1,18 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
-  <defs>
-    <linearGradient id="tvGrad" x1="4" y1="3" x2="28" y2="29" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#14b8a6" />
-      <stop offset="100%" stop-color="#0284c7" />
-    </linearGradient>
-  </defs>
-  <rect width="32" height="32" rx="8" fill="#0a192f" />
+  <rect width="32" height="32" rx="8" fill="#635BDB" />
   <path
-    d="M16 5L25 8.5V15.2C25 20.6 21.1 25.4 16 27C10.9 25.4 7 20.6 7 15.2V8.5L16 5Z"
-    fill="url(#tvGrad)"
+    d="M16 6L24 9.2V15.3C24 20.3 20.5 24.7 16 26.2C11.5 24.7 8 20.3 8 15.3V9.2L16 6Z"
+    fill="#EFEDFC"
   />
   <path
-    d="M12.5 16.2L14.9 18.6L19.8 13.4"
-    stroke="#ffffff"
+    d="M12.8 16.1L15 18.3L19.5 13.6"
+    stroke="#635BDB"
     stroke-width="2.2"
     stroke-linecap="round"
     stroke-linejoin="round"

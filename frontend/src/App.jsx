@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  Activity,
   AlertCircle,
   ArrowRight,
   CheckCircle2,
@@ -9,8 +8,6 @@ import {
   Clock,
   FileSearch,
   Filter,
-  Layers,
-  LayoutDashboard,
   Loader2,
   LogOut,
   RefreshCw,
@@ -24,42 +21,13 @@ import {
   Users,
   X,
 } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import Login from "./Login";
 import "./App.css";
 
 const API = "http://127.0.0.1:8000";
 const PAGE_SIZE = 10;
 
-const CHART_COLORS = [
-  "#0f2544",
-  "#0284c7",
-  "#0d9488",
-  "#0ea5e9",
-  "#1e3a5f",
-];
-
-function TypeDistributionTooltip({ active, payload, label, formatNumber }) {
-  if (!active || !payload || !payload.length) return null;
-
-  return (
-    <div className="chart-tooltip">
-      <p className="chart-tooltip-label">{label}</p>
-      <p className="chart-tooltip-value">
-        {formatNumber(payload[0].value)} transactions
-      </p>
-    </div>
-  );
-}
+const CHART_COLORS = ["#A5B29B", "#304C3B", "#A6533C", "#C4AD78", "#A8A396"];
 
 function App() {
   const [auth, setAuth] = useState(() => {
@@ -128,11 +96,13 @@ function App() {
       JSON.stringify(authData)
     );
 
+    setActivePage("dashboard");
     setAuth(authData);
   }
 
   function handleLogout() {
     sessionStorage.removeItem("transvigil_auth");
+    setActivePage("dashboard");
     setAuth(null);
   }
 
@@ -549,266 +519,73 @@ function App() {
 
   return (
     <div className="app">
-      <aside className="app-sidebar">
-        <div className="sidebar-brand">
-          <div className="brand-mark">
-            <ShieldCheck size={22} strokeWidth={2} />
-          </div>
-          <div>
-            <h1>TransVigil</h1>
-            <p>Intelligence Platform</p>
-          </div>
-        </div>
-
-        <div className="sidebar-section-label">Workspace</div>
-        <nav className="sidebar" aria-label="Primary Navigation">
-          <button
-            type="button"
-            className={activePage === "dashboard" ? "active" : ""}
-            onClick={() => setActivePage("dashboard")}
-          >
-            <LayoutDashboard size={18} />
-            <span>Dashboard</span>
-          </button>
-
-          {auth.user.role === "Admin" && (
-            <button
-              type="button"
-              className={activePage === "users" ? "active" : ""}
-              onClick={() => setActivePage("users")}
-            >
-              <Users size={18} />
-              <span>User Management</span>
-            </button>
-          )}
-        </nav>
-
-        <div className="sidebar-footer">
-          <div className="sidebar-health">
-            <span
-              className={`status ${
-                backendConnected ? "connected" : "disconnected"
-              }`}
-            >
-              <span className="status-dot" />
-              {backendConnected ? "Backend Connected" : "Backend Disconnected"}
-            </span>
-          </div>
-
-          <div className="sidebar-user-card">
-            <div className="user-avatar">{userInitial}</div>
-            <div className="sidebar-user-meta">
-              <strong>{auth.user.username}</strong>
-              <span>{auth.user.role}</span>
-            </div>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={handleLogout}
-              title="Logout"
-              aria-label="Logout"
-            >
-              <LogOut size={16} />
-            </button>
-          </div>
-        </div>
-      </aside>
-
       <div className="app-workspace">
-        <header className="header">
-          <div className="header-title-group">
-            <span className="header-eyebrow">
-              TransVigil · Transaction Vigilance &amp; Intelligence
+        <header className="editorial-header">
+          <div className="editorial-wordmark">transvigil<span>.</span></div>
+          <nav className="editorial-nav" aria-label="Primary Navigation">
+            <button type="button" className={activePage === "dashboard" ? "active" : ""} aria-current={activePage === "dashboard" ? "page" : undefined} onClick={() => setActivePage("dashboard")}>Overview</button>
+            {auth.user.role === "Admin" && (
+              <button type="button" className={activePage === "users" ? "active" : ""} aria-current={activePage === "users" ? "page" : undefined} onClick={() => setActivePage("users")}>User management</button>
+            )}
+          </nav>
+          <div className="editorial-account">
+            <span className={`status ${backendConnected ? "connected" : "disconnected"}`}>
+              <span className="status-dot" />{backendConnected ? "Connected" : "Disconnected"}
             </span>
-            <h2 className="header-page-title">
-              {activePage === "dashboard"
-                ? "Operations Overview"
-                : "User Management"}
-            </h2>
-          </div>
-
-          <div className="header-actions">
-            <span
-              className={`status ${
-                backendConnected ? "connected" : "disconnected"
-              }`}
-            >
-              <span className="status-dot" />
-              {backendConnected ? "Backend Connected" : "Backend Disconnected"}
-            </span>
-
-            <div className="user-info">
-              <div className="user-pill">
-                <span className="user-pill-avatar">{userInitial}</span>
-                <span>
-                  {auth.user.username} ({auth.user.role})
-                </span>
-              </div>
-
-              <button type="button" onClick={handleLogout}>
-                <LogOut size={15} />
-                <span>Logout</span>
-              </button>
-            </div>
+            <span className="editorial-avatar" title={`${auth.user.username} (${auth.user.role})`}>{userInitial}</span>
+            <button className="editorial-logout" type="button" onClick={handleLogout} title="Logout" aria-label="Logout"><LogOut size={16} /><span>Logout</span></button>
           </div>
         </header>
 
         <main>
           {activePage === "dashboard" && (
             <div className="page-transition" key="dashboard-view">
-              <div className="page-intro">
+              <div className="page-intro editorial-intro">
                 <div>
-                  <h2>Operations Overview</h2>
-                  <p className="subtitle">
-                    Financial transaction monitoring, risk triage, and investigation intelligence workspace
-                  </p>
+                  <span className="editorial-kicker">The operations brief</span>
+                  <h2>Every transaction tells a story.</h2>
+                  <p className="subtitle">A closer look at the movement of money.</p>
                 </div>
               </div>
 
               {dashboard && (
-                <section className="stats" aria-label="Key Metrics">
-                  <div className="stat-card accent-blue">
-                    <div className="stat-card-top">
-                      <p>Total Transactions</p>
-                      <span className="stat-icon blue">
-                        <Layers size={18} />
-                      </span>
-                    </div>
+                <section className="editorial-metrics" aria-label="Key metrics">
+                  <div className="editorial-volume">
+                    <p className="editorial-kicker">Transactions monitored</p>
                     <h2>{formatNumber(dashboard.total_transactions)}</h2>
-                    <span className="stat-caption">Monitored ledger volume</span>
+                    <p className="subtitle">Total records in your financial workspace</p>
                   </div>
-
-                  <div className="stat-card accent-navy">
-                    <div className="stat-card-top">
-                      <p>Fraud Transactions</p>
-                      <span className="stat-icon navy">
-                        <ShieldAlert size={18} />
-                      </span>
-                    </div>
-                    <h2>{formatNumber(dashboard.fraud_count)}</h2>
-                    <span className="stat-caption">Flagged high-priority records</span>
-                  </div>
-
-                  <div className="stat-card accent-teal">
-                    <div className="stat-card-top">
-                      <p>Normal Transactions</p>
-                      <span className="stat-icon teal">
-                        <CheckCircle2 size={18} />
-                      </span>
-                    </div>
-                    <h2>{formatNumber(dashboard.normal_count)}</h2>
-                    <span className="stat-caption">Cleared baseline activity</span>
-                  </div>
-
-                  <div className="stat-card accent-cyan">
-                    <div className="stat-card-top">
-                      <p>Fraud Rate</p>
-                      <span className="stat-icon cyan">
-                        <Activity size={18} />
-                      </span>
-                    </div>
+                  <div className="editorial-risk">
+                    <p className="editorial-risk-label">Fraud rate</p>
                     <h2>{dashboard.fraud_rate}%</h2>
-                    <span className="stat-caption">Dataset anomaly ratio</span>
+                    <p className="editorial-flagged">{formatNumber(dashboard.fraud_count)} flagged transactions</p>
+                    <p className="editorial-normal">{formatNumber(dashboard.normal_count)} normal transactions</p>
                   </div>
                 </section>
               )}
 
               {dashboard && (
-                <section className="panel">
+                <section className="editorial-distribution" aria-label="Transaction type distribution">
                   <div className="panel-header">
-                    <div>
-                      <h2>Transaction Type Distribution</h2>
-                      <p className="subtitle">
-                        Volume breakdown across payment channels and transfer types
-                      </p>
-                    </div>
-                    <span className="panel-badge">
-                      {dashboard.transaction_types.length} Channels
-                    </span>
+                    <h2>Where the money moves</h2>
+                    <span className="editorial-kicker">{dashboard.transaction_types.length} channels</span>
                   </div>
-
-                  <div className="distribution-grid">
-                    <div className="chart-container">
-                      <ResponsiveContainer width="100%" height={260}>
-                        <BarChart
-                          data={dashboard.transaction_types}
-                          margin={{ top: 10, right: 12, left: 0, bottom: 4 }}
-                        >
-                          <CartesianGrid
-                            strokeDasharray="3 3"
-                            stroke="#e2e8f0"
-                            vertical={false}
-                          />
-                          <XAxis
-                            dataKey="type"
-                            tick={{ fill: "#475569", fontSize: 12 }}
-                            axisLine={{ stroke: "#cbd5e1" }}
-                            tickLine={false}
-                          />
-                          <YAxis
-                            tick={{ fill: "#64748b", fontSize: 12 }}
-                            axisLine={false}
-                            tickLine={false}
-                            tickFormatter={(val) =>
-                              val >= 1000 ? `${Math.round(val / 1000)}k` : val
-                            }
-                          />
-                          <Tooltip
-                            cursor={{ fill: "#f0f9ff" }}
-                            content={
-                              <TypeDistributionTooltip
-                                formatNumber={formatNumber}
-                              />
-                            }
-                          />
-                          <Bar dataKey="count" radius={[6, 6, 0, 0]} maxBarSize={52}>
-                            {dashboard.transaction_types.map((entry, index) => (
-                              <Cell
-                                key={entry.type}
-                                fill={CHART_COLORS[index % CHART_COLORS.length]}
-                              />
-                            ))}
-                          </Bar>
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-
-                    <div className="type-list">
-                      {dashboard.transaction_types.map((item, index) => {
-                        const pct = totalTypeCount
-                          ? ((item.count / totalTypeCount) * 100).toFixed(1)
-                          : "0.0";
-                        const barColor =
-                          CHART_COLORS[index % CHART_COLORS.length];
-
-                        return (
-                          <div className="type-row" key={item.type}>
-                            <div className="type-row-head">
-                              <span className="type-name">
-                                <span
-                                  className="type-swatch"
-                                  style={{ backgroundColor: barColor }}
-                                />
-                                {item.type}
-                              </span>
-                              <div className="type-values">
-                                <strong>{formatNumber(item.count)}</strong>
-                                <span className="type-pct">{pct}%</span>
-                              </div>
-                            </div>
-                            <div className="type-progress-track">
-                              <div
-                                className="type-progress-fill"
-                                style={{
-                                  width: `${pct}%`,
-                                  backgroundColor: barColor,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                  <div className="editorial-strip" role="img" aria-label="Distribution of transactions by type; exact values are listed below">
+                    {dashboard.transaction_types.map((item, index) => (
+                      <div key={item.type} className="editorial-segment" style={{ flexGrow: Math.max(0, item.count ?? 0), backgroundColor: CHART_COLORS[index % CHART_COLORS.length] }} title={`${item.type}: ${formatNumber(item.count)} transactions`} />
+                    ))}
+                  </div>
+                  <div className="editorial-legend">
+                    {dashboard.transaction_types.map((item, index) => {
+                      const pct = totalTypeCount ? ((item.count / totalTypeCount) * 100).toFixed(1) : "0.0";
+                      return (
+                        <div className="editorial-legend-item" key={item.type}>
+                          <span className="editorial-legend-name"><span className="editorial-swatch" style={{ backgroundColor: CHART_COLORS[index % CHART_COLORS.length] }} />{item.type.replaceAll("_", " ").toLowerCase()}</span>
+                          <strong>{pct}%</strong>
+                          <small>{formatNumber(item.count)} records</small>
+                        </div>
+                      );
+                    })}
                   </div>
                 </section>
               )}
@@ -1122,7 +899,7 @@ function App() {
                                   </td>
                                   <td className="rules-cell">
                                     {item.investigation.triggered_rules.length >
-                                    0 ? (
+                                      0 ? (
                                       <div className="rule-chips">
                                         {item.investigation.triggered_rules.map(
                                           (rule, idx) => (
@@ -1659,11 +1436,10 @@ function App() {
 
                                   <button
                                     type="button"
-                                    className={`status-action-btn ${
-                                      user.is_active
+                                    className={`status-action-btn ${user.is_active
                                         ? "deactivate"
                                         : "activate"
-                                    }`}
+                                      }`}
                                     onClick={() =>
                                       handleUserStatusChange(
                                         user.id,
