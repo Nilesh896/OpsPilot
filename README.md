@@ -34,33 +34,7 @@ This implements the WebIntentOS concept in a bounded financial investigation dom
 
 ## 3. Architecture
 
-```mermaid
-flowchart TD
-    U[Authenticated user] --> UI[React dashboard and Intelligence]
-    UI --> API[FastAPI intelligence API]
-    API --> AUTH[JWT authentication and role checks]
-    AUTH --> PLAN[Intent parser and workflow planner]
-    PLAN --> VALID[Action and workflow validators]
-    VALID -->|Ambiguous or denied| STOP[Clarification or denial]
-    VALID -->|Read-only plan| EXEC[Workflow executor]
-    VALID -->|Write-containing plan| APPROVAL[Human approval and confirmation token]
-    APPROVAL -->|Approved and revalidated| EXEC
-    APPROVAL -->|Cancelled or expired| STOP
-    EXEC --> RESOLVE[Runtime parameter resolver]
-    RESOLVE --> HANDLERS[Allowlisted application handlers]
-    HANDLERS --> RISK[Rule-based risk engine]
-    HANDLERS --> DB[(SQLite database)]
-    RISK --> HANDLERS
-    HANDLERS --> VERIFY[Result verification]
-    VERIFY -->|Next step if successful| EXEC
-    VERIFY -->|Failure or final result| RESULT[Workflow outcome]
-    API --> AUDIT[Audit logger]
-    EXEC --> AUDIT
-    AUDIT --> DB
-    RESULT --> UI
-    DB --> HISTORY[User-scoped audit API]
-    HISTORY --> UI
-```
+![TransVigil system architecture](docs/architecture.png)
 
 The existing application handlers also power the conventional dashboard. The intelligence layer does not generate arbitrary SQL or execute unrestricted code.
 
@@ -79,27 +53,7 @@ Enter these supported objectives in the Intelligence interface:
 
 ### Multi-step execution example
 
-```mermaid
-sequenceDiagram
-    actor User
-    participant UI as Intelligence UI
-    participant API as Intelligence API
-    participant Engine as Workflow engine
-    participant DB as SQLite
-    User->>UI: Inspect transaction 20, investigate its risk and escalate the case
-    UI->>API: Submit objective
-    API->>Engine: Plan and validate actions
-    Engine-->>UI: Three-step preview and confirmation token
-    User->>UI: Approve workflow
-    UI->>API: Submit confirmation
-    API->>Engine: Consume token and revalidate
-    Engine->>DB: Read transaction 20
-    Engine->>DB: Create risk investigation
-    DB-->>Engine: Generated investigation ID
-    Engine->>DB: Verify investigation and update its status
-    Engine->>DB: Verify Escalated status and record audit events
-    Engine-->>UI: Step outcomes and verification
-```
+![Verified three-step investigation and escalation workflow](docs/workflow-example.png)
 
 The escalation step uses the actual investigation ID returned by the preceding successful step, not an assumed or hardcoded case ID. The workflow stops when a required step fails; already committed writes are not automatically rolled back. Uncertain write outcomes are surfaced rather than automatically retried.
 
