@@ -1,0 +1,311 @@
+/* Scoped audit workspace styles; no global theme overrides. */
+.audit-page {
+    --audit-ink: #252c23;
+    --audit-muted: #656b60;
+    --audit-green: #304c3b;
+    --audit-line: #d5d6cb;
+    --audit-paper: #fcfaf5;
+    min-width: 0;
+    color: var(--audit-ink);
+}
+
+.audit-page .audit-scope,
+.audit-page .audit-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--audit-green);
+    font-size: .78rem;
+    line-height: 1.5;
+}
+
+.audit-page .audit-panel-header {
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: flex-start;
+}
+
+.audit-page .audit-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.audit-page .audit-controls button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.audit-page .audit-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.audit-page .audit-table {
+    min-width: 760px;
+    width: 100%;
+}
+
+.audit-page .audit-table td {
+    vertical-align: top;
+}
+
+.audit-page .audit-table td strong {
+    font-weight: 600;
+}
+
+.audit-page .audit-table td small {
+    display: block;
+    margin-top: 5px;
+    color: var(--audit-muted);
+    font-size: .74rem;
+    white-space: normal;
+    line-height: 1.45;
+}
+
+.audit-page .audit-table time {
+    white-space: nowrap;
+    font-size: .8rem;
+}
+
+.audit-page .audit-outcome {
+    display: inline-block;
+    font-size: .73rem;
+    font-weight: 600;
+    line-height: 1.35;
+    padding: 4px 8px;
+    border: 1px solid var(--audit-line);
+    border-radius: 3px;
+    white-space: nowrap;
+}
+
+.audit-page .audit-outcome.positive {
+    color: var(--audit-green);
+    background: #eef0e8;
+    border-color: #ccd6c4;
+}
+
+.audit-page .audit-outcome.negative {
+    color: #963f2e;
+    background: #f7eee8;
+    border-color: #e0c6b8;
+}
+
+.audit-page .audit-outcome.attention {
+    color: #77551d;
+    background: #f4efe2;
+    border-color: #e0d5b9;
+}
+
+.audit-page .audit-outcome.neutral {
+    color: var(--audit-muted);
+    background: transparent;
+}
+
+.audit-page .audit-verified {
+    color: var(--audit-green);
+    font-weight: 600;
+}
+
+.audit-page .audit-reference-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 0;
+    border: 0;
+    background: transparent;
+    color: var(--audit-green);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    font: inherit;
+    font-size: .79rem;
+    white-space: nowrap;
+}
+
+.audit-page .audit-reference-button[aria-pressed="true"] {
+    font-weight: 700;
+}
+
+.audit-page .audit-reference-button:focus-visible {
+    outline: 2px solid var(--audit-green);
+    outline-offset: 4px;
+}
+
+.audit-page .audit-pagination {
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.audit-page .audit-trail {
+    margin-top: 24px;
+}
+
+.audit-page .audit-full-reference {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: .78rem;
+    color: var(--audit-muted);
+    overflow-wrap: anywhere;
+    margin-top: 6px;
+}
+
+.audit-page .audit-timeline {
+    list-style: none;
+    padding: 0;
+    margin: 18px 0;
+}
+
+.audit-page .audit-timeline-item {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 12px;
+    position: relative;
+    padding-bottom: 14px;
+}
+
+.audit-page .audit-timeline-item:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 14px;
+    top: 25px;
+    bottom: 0;
+    width: 1px;
+    background: var(--audit-line);
+}
+
+.audit-page .audit-node {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 29px;
+    height: 29px;
+    border: 1px solid var(--audit-line);
+    border-radius: 50%;
+    color: var(--audit-green);
+    background: var(--audit-paper);
+}
+
+.audit-page .audit-node>span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #a5b29b;
+}
+
+.audit-page .audit-event-body {
+    min-width: 0;
+    border: 1px solid var(--audit-line);
+    border-radius: 4px;
+    background: var(--audit-paper);
+    padding: 14px 16px;
+}
+
+.audit-page .audit-event-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.audit-page .audit-event-heading h3 {
+    margin: 5px 0 0;
+    font-family: Georgia, serif;
+    font-size: 1.12rem;
+    font-weight: 500;
+}
+
+.audit-page .audit-parameters {
+    font-size: .85rem;
+    margin: 12px 0;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.audit-page .audit-event-meta {
+    border-top: 1px solid var(--audit-line);
+    padding-top: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    font-size: .73rem;
+    color: var(--audit-muted);
+    line-height: 1.5;
+}
+
+.audit-page .audit-note {
+    color: var(--audit-muted);
+    font-size: .78rem;
+    line-height: 1.6;
+    margin-top: 14px;
+}
+
+.audit-page .audit-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    border: 1px solid #e0c6b8;
+    padding: 14px;
+    color: #963f2e;
+    background: #f7eee8;
+}
+
+.audit-page .audit-error span {
+    flex: 1 1 180px;
+}
+
+.audit-page .audit-empty {
+    text-align: center;
+    padding: 36px 12px;
+    color: var(--audit-muted);
+}
+
+.audit-page .audit-empty h3 {
+    font-family: Georgia, serif;
+    font-weight: 500;
+    color: var(--audit-ink);
+    margin: 10px 0 6px;
+}
+
+.audit-page .audit-empty p {
+    font-size: .84rem;
+}
+
+.audit-page .audit-footer {
+    padding: 18px 0;
+    color: var(--audit-muted);
+}
+
+@media (max-width: 640px) {
+    .audit-page .audit-controls {
+        width: 100%;
+    }
+
+    .audit-page .audit-timeline-item {
+        grid-template-columns: 24px minmax(0, 1fr);
+        gap: 8px;
+    }
+
+    .audit-page .audit-node {
+        width: 24px;
+        height: 24px;
+    }
+
+    .audit-page .audit-timeline-item:not(:last-child)::before {
+        left: 11px;
+        top: 23px;
+    }
+
+    .audit-page .audit-event-body {
+        padding: 12px;
+    }
+
+    .audit-page .audit-pagination>span {
+        order: -1;
+        flex-basis: 100%;
+        text-align: center;
+    }
+}

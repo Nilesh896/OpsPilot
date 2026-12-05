@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from "react";
 import {
     ArrowRight,
@@ -10,8 +9,17 @@ import {
     Loader2,
     FileSearch,
 } from "lucide-react";
+import "./IntelligenceWorkflow.css";
 
 const COMMANDS = [
+    {
+        title: "Inspect, investigate and escalate",
+        message: "Inspect transaction 20, investigate its risk and escalate the case",
+    },
+    {
+        title: "Review workspace activity",
+        message: "Show financial overview and recent investigations",
+    },
     {
         title: "Workspace overview",
         message: "Show dashboard",
@@ -49,6 +57,8 @@ const STATUS_LABELS = {
     clarification_required: "Clarification required",
     denied: "Permission or request denied",
     failed: "Workflow failed",
+    partial_failure: "Workflow partially completed",
+    skipped: "Step skipped",
     execution_uncertain: "Execution could not be verified",
     cancelled: "Cancelled locally",
 };
@@ -307,6 +317,216 @@ function WorkflowResult({ response }) {
     }
 }
 
+const WRITE_ACTIONS = new Set([
+    "INVESTIGATE_TRANSACTION",
+    "UPDATE_INVESTIGATION_STATUS",
+]);
+
+const STEP_STATUS = {
+    success: "Completed",
+    failed: "Failed",
+    denied: "Denied",
+    skipped: "Skipped",
+    execution_uncertain: "Outcome uncertain",
+};
+
+const isRecord = (value) =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+
+const isId = (value) => Number.isSafeInteger(value) && value > 0;
+
+// Client-side preview checks only. The server remains the authorization boundary.
+function isApprovalPlan(plan) {
+    if (
+        !isRecord(plan) || plan.kind !== "workflow_plan" ||
+        plan.status !== "ready" || plan.requires_confirmation !== true ||
+        typeof plan.objective !== "string" || !plan.objective.trim() ||
+        !Array.isArray(plan.steps) || plan.steps.length < 1 ||
+        plan.steps.length > 8 || plan.step_count !== plan.steps.length
+    ) return false;
+
+    const seen = new Map();
+    let hasWrite = false;
+
+    for (const step of plan.steps) {
+        if (
+            !isRecord(step) || typeof step.step_id !== "string" ||
+            !/^[a-z][a-z0-9_]{0,39}$/.test(step.step_id) ||
+            seen.has(step.step_id) || !Object.hasOwn(ACTION_LABELS, step.action) ||
+            !isRecord(step.parameters) || !isRecord(step.bindings) ||
+            !Array.isArray(step.depends_on) ||
+            new Set(step.depends_on).size !== step.depends_on.length ||
+            !step.depends_on.every((id) => seen.has(id))
+        ) return false;
+
+        const isWrite = WRITE_ACTIONS.has(step.action);
+        if (step.requires_confirmation !== isWrite) return false;
+        hasWrite ||= isWrite;
+
+        if (["GET_TRANSACTION", "INVESTIGATE_TRANSACTION"].includes(step.action)
+            && !isId(step.parameters.transaction_id)) return false;
+
+        if (step.action === "UPDATE_INVESTIGATION_STATUS") {
+            if (!["Pending", "Reviewed", "Escalated", "Resolved"].includes(step.parameters.status)) return false;
+            if (!Object.hasOwn(step.bindings, "investigation_id") &&
+                !isId(step.parameters.investigation_id)) return false;
+        }
+
+        for (const [target, binding] of Object.entries(step.bindings)) {
+            if (
+                !isRecord(binding) || Object.hasOwn(step.parameters, target) ||
+                step.action !== "UPDATE_INVESTIGATION_STATUS" ||
+                target !== "investigation_id" || binding.result_field !== "investigation_id" ||
+                !step.depends_on.includes(binding.source_step) ||
+                seen.get(binding.source_step)?.action !== "INVESTIGATE_TRANSACTION"
+            ) return false;
+        }
+        seen.set(step.step_id, step);
+    }
+    return hasWrite;
+}
+
+function isApprovalResponse(data, token) {
+    if (
+        typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token) ||
+        !Number.isInteger(data.expires_in) || data.expires_in <= 0 ||
+        data.expires_in > 300 || data.executed !== false
+    ) return false;
+
+    if (data.kind === "workflow_plan") return isApprovalPlan(data.plan);
+
+    if (!WRITE_ACTIONS.has(data.action) || !isRecord(data.parameters)) return false;
+    return data.action === "INVESTIGATE_TRANSACTION"
+        ? isId(data.parameters.transaction_id)
+        : isId(data.parameters.investigation_id) &&
+        ["Pending", "Reviewed", "Escalated", "Resolved"].includes(data.parameters.status);
+}
+
+function parameterItems(parameters) {
+    return Object.entries(parameters ?? {}).map(([key, value]) => [
+        key.replaceAll("_", " "),
+        value === null ? "N/A" : typeof value === "object" ? JSON.stringify(value) : String(value),
+    ]);
+}
+
+function PlanPreview({ plan, awaitingApproval }) {
+    if (!Array.isArray(plan?.steps)) return null;
+
+    const stepNumber = (id) => {
+        const index = plan.steps.findIndex((step) => step.step_id === id);
+        return index >= 0 ? String(index + 1).padStart(2, "0") : id;
+    };
+
+    return (
+        <section className="intel-plan" aria-label="Generated workflow plan">
+            <div className="intel-plan-heading">
+                <div>
+                    <span className="editorial-kicker">Generated workflow</span>
+                    <h3>{plan.objective}</h3>
+                </div>
+                <span className="intel-plan-count">{plan.steps.length} actions</span>
+            </div>
+            <p className="intel-plan-note">
+                {awaitingApproval
+                    ? "Review every planned action below. No application action has been executed yet."
+                    : "Planned actions only. This is not evidence of execution."}
+            </p>
+            <ol className="intel-step-list">
+                {plan.steps.map((step, index) => (
+                    <li className="intel-step" key={step.step_id}>
+                        <div className="intel-step-heading">
+                            <span className="intel-step-number">{String(index + 1).padStart(2, "0")}</span>
+                            <h4>{ACTION_LABELS[step.action] ?? step.action}</h4>
+                            <span className={`intel-step-tag ${step.requires_confirmation ? "write" : "read"}`}>
+                                {step.requires_confirmation ? "Write action" : "Read only"}
+                            </span>
+                        </div>
+                        {Object.keys(step.parameters ?? {}).length > 0 && (
+                            <DetailGrid items={parameterItems(step.parameters)} />
+                        )}
+                        {step.depends_on?.length > 0 && (
+                            <p className="intel-step-dependency">Depends on step {step.depends_on.map(stepNumber).join(", ")}</p>
+                        )}
+                        {Object.entries(step.bindings ?? {}).map(([target, binding]) => (
+                            <p className="intel-step-binding" key={target}>
+                                {target.replaceAll("_", " ")} will be taken from the verified result of step {stepNumber(binding.source_step)}.
+                            </p>
+                        ))}
+                    </li>
+                ))}
+            </ol>
+        </section>
+    );
+}
+
+function ExecutionTimeline({ response }) {
+    const results = response.step_results;
+    if (!Array.isArray(results) || !results.length) return null;
+
+    const steps = response.plan?.steps ?? [];
+    const total = response.step_count ?? (steps.length || results.length);
+    const completed = response.completed_count ?? results.filter(
+        (step) => step.status === "success" && step.executed === true
+    ).length;
+
+    return (
+        <section className="intel-plan" aria-label="Workflow execution timeline">
+            <div className="intel-plan-heading">
+                <div>
+                    <span className="editorial-kicker">Execution timeline</span>
+                    <h3>{response.plan?.objective ?? "Workflow actions"}</h3>
+                </div>
+                <span className="intel-plan-count">{completed}/{total} completed</span>
+            </div>
+            <progress className="intel-plan-progress" aria-label="Completed workflow actions" value={completed} max={Math.max(1, total)} />
+            {response.status === "partial_failure" && (
+                <p className="intel-plan-note">Previously completed actions were not rolled back. Review the failed step before starting a new workflow.</p>
+            )}
+            {response.status === "execution_uncertain" && (
+                <p className="intel-plan-note">An action may have changed the database. Check investigation history before retrying.</p>
+            )}
+            <ol className="intel-step-list">
+                {results.map((step, index) => {
+                    const planned = steps.find((item) => item.step_id === step.step_id);
+                    const success = step.status === "success" && step.executed === true;
+                    return (
+                        <li className={`intel-step ${step.status === "skipped" ? "is-skipped" : ""}`} key={step.step_id}>
+                            <div className="intel-step-heading">
+                                <span className="intel-step-number">{String(index + 1).padStart(2, "0")}</span>
+                                <h4>{ACTION_LABELS[step.action] ?? step.action}</h4>
+                                <span className={`intel-step-tag ${success ? "is-success" : step.status === "skipped" ? "is-neutral" : "is-warning"}`}>
+                                    {success ? <CheckCircle2 size={14} /> : step.status !== "skipped" ? <AlertCircle size={14} /> : null}
+                                    {STEP_STATUS[step.status] ?? step.status}
+                                </span>
+                            </div>
+                            <p className="intel-plan-note">{step.message}</p>
+                            {Object.keys(step.parameters ?? {}).length > 0 && (
+                                <DetailGrid items={parameterItems(step.parameters)} />
+                            )}
+                            {Object.entries(planned?.bindings ?? {}).map(([target, binding]) => {
+                                const value = step.parameters?.[target];
+                                const sourceIndex = steps.findIndex((item) => item.step_id === binding.source_step);
+                                return value == null ? null : (
+                                    <p className="intel-step-binding" key={target}>
+                                        Resolved {target.replaceAll("_", " ")}: {String(value)} from step {sourceIndex >= 0 ? String(sourceIndex + 1).padStart(2, "0") : binding.source_step}.
+                                    </p>
+                                );
+                            })}
+                            {success && <WorkflowResult response={step} />}
+                            {typeof step.verified === "boolean" && (
+                                <p className={`intel-step-verification ${step.verified ? "is-verified" : ""}`}>
+                                    <ShieldCheck size={15} />
+                                    {step.verified ? "Database state verified" : "Database state not verified"}
+                                </p>
+                            )}
+                        </li>
+                    );
+                })}
+            </ol>
+        </section>
+    );
+}
+
 export default function Intelligence({
     api,
     authFetch,
@@ -381,15 +601,7 @@ export default function Intelligence({
             const { confirmation_token, ...safeResponse } = data;
 
             if (data.status === "confirmation_required") {
-                const id =
-                    data.parameters?.transaction_id ??
-                    data.parameters?.investigation_id;
-
-                if (
-                    typeof confirmation_token !== "string" ||
-                    confirmation_token.length !== 43 ||
-                    !Number.isSafeInteger(id)
-                ) {
+                if (!isApprovalResponse(data, confirmation_token)) {
                     throw new Error(
                         "The confirmation response is invalid."
                     );
@@ -442,7 +654,12 @@ export default function Intelligence({
                 confirmation_token: token,
             });
 
-            setResponse(data);
+            const { confirmation_token: ignoredToken, ...safeResponse } = data;
+            // Confirm should never issue another token; do not display or retain one.
+            if (ignoredToken !== undefined || data.status === "confirmation_required") {
+                throw new Error("Unexpected confirmation response.");
+            }
+            setResponse(safeResponse);
         } catch {
             setResponse((previous) => ({
                 ...previous,
@@ -670,14 +887,20 @@ export default function Intelligence({
                             />
                         )}
 
+                        {response.kind === "workflow_plan" && (
+                            Array.isArray(response.step_results) && response.step_results.length > 0
+                                ? <ExecutionTimeline response={response} />
+                                : <PlanPreview plan={response.plan} awaitingApproval={Boolean(pending)} />
+                        )}
+
                         {pending && (
                             <div className="intel-confirmation">
-                                <h3>Approve this operation</h3>
+                                <h3>{response.kind === "workflow_plan" ? "Approve complete workflow" : "Approve this operation"}</h3>
 
                                 <p>
-                                    This action modifies the investigation database.
-                                    Review the interpreted action and parameters
-                                    before confirming.
+                                    {response.kind === "workflow_plan"
+                                        ? "This approval authorizes every listed action, including database changes. Review the sequence, parameters and dependencies before confirming."
+                                        : "This action modifies the investigation database. Review the interpreted action and parameters before confirming."}
                                 </p>
 
                                 <small>
@@ -692,7 +915,7 @@ export default function Intelligence({
                                         disabled={busy}
                                     >
                                         <ShieldCheck size={16} />
-                                        Confirm execution
+                                        {response.kind === "workflow_plan" ? "Approve & execute workflow" : "Confirm execution"}
                                     </button>
 
                                     <button
@@ -707,18 +930,27 @@ export default function Intelligence({
                             </div>
                         )}
 
-                        <WorkflowResult response={response} />
+                        {response.kind !== "workflow_plan" && <WorkflowResult response={response} />}
+
+                        {(response.step_audit_recorded === false || response.audit_recorded === false) && (
+                            <div className="alert-banner alert-warning-neutral" role="alert">
+                                <AlertCircle size={17} />
+                                <span>Audit recording is incomplete. Review the action history before retrying.{response.audit_failed_step ? ` Affected step: ${response.audit_failed_step}.` : ""}</span>
+                            </div>
+                        )}
 
                         <div className="intel-execution-meta">
                             <div>
                                 <span>Execution</span>
 
                                 <strong>
-                                    {response.executed === true
-                                        ? "Completed"
-                                        : response.executed === false
-                                            ? "Not executed"
-                                            : "Unknown"}
+                                    {response.status === "partial_failure"
+                                        ? "Partially completed"
+                                        : response.executed === true
+                                            ? "Completed"
+                                            : response.executed === false
+                                                ? "Not executed"
+                                                : "Unknown"}
                                 </strong>
                             </div>
 
@@ -746,6 +978,13 @@ export default function Intelligence({
                                 </strong>
                             </div>
                         </div>
+
+                        {typeof response.step_audit_recorded === "boolean" && (
+                            <p className="intel-step-verification">
+                                <ShieldCheck size={15} />
+                                {response.step_audit_recorded ? "Individual step audit events recorded" : "Individual step audit records incomplete"}
+                            </p>
+                        )}
 
                         {response.workflow_id && (
                             <p className="intel-workflow-reference">

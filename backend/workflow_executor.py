@@ -1,4 +1,3 @@
-
 from backend.action_validator import validate_action
 
 
@@ -100,12 +99,13 @@ def execute_workflow(intent: dict, current_user: dict) -> dict:
 
 
 def execute_confirmed_workflow(
-    conn, confirmation_token, current_user
+    conn,
+    confirmation_token,
+    current_user,
+    *,
+    audit_step=None,
 ):
-    from fastapi import HTTPException
     from backend.confirmation_manager import consume_confirmation
-    from backend.result_verifier import verify_result
-    from backend import main
 
     # 1. Verify confirmation token
     confirmation = consume_confirmation(
@@ -121,12 +121,33 @@ def execute_confirmed_workflow(
             "message": confirmation["message"],
         }
 
-    # 2. Retrieve original intent
+    # 2. Retrieve original approved payload
     intent = confirmation["intent"]
+
+    # Multi-step workflow
+    if intent.get("kind") == "workflow_plan":
+        return _execute_plan(
+            intent,
+            current_user,
+            confirmed=True,
+            audit_step=audit_step,
+        )
+
+    # Existing single-action workflow
+    return _execute_write_action(
+        intent,
+        current_user,
+    )
+
+
+def _execute_write_action(intent, current_user):
+
+    from fastapi import HTTPException
+    from backend.result_verifier import verify_result
+    from backend import main
 
     # 3. Revalidate permissions
     validation = validate_action(intent, current_user)
-
     if not validation["valid"]:
         return {
             "status": "denied",
@@ -215,4 +236,396 @@ def execute_confirmed_workflow(
         "verified": True,
         "result": result,
         "message": "Workflow executed and verified successfully.",
+    }
+
+# ==========================================================
+# Multi-step workflow execution
+# ==========================================================
+
+
+def execute_plan(plan, current_user, *, audit_step=None):
+
+    # Public entry point for unconfirmed plans.
+    # Write operations cannot execute through this entry point.
+
+    return _execute_plan(
+        plan,
+        current_user,
+        confirmed=False,
+        audit_step=audit_step,
+    )
+
+
+def _execute_plan(
+    plan,
+    current_user,
+    *,
+    confirmed=False,
+    audit_step=None,
+):
+
+    import logging
+
+    from backend.workflow_validator import validate_workflow
+    from backend.parameter_resolver import resolve_step_parameters
+    from backend.intent_engine import WRITE_ACTIONS
+
+    logger = logging.getLogger(__name__)
+
+    # 1. Validate the complete workflow before any execution.
+
+    validation = validate_workflow(
+        plan,
+        current_user,
+    )
+
+    if not validation["valid"]:
+        return {
+            "kind": "workflow_plan",
+            "status": "denied",
+            "executed": False,
+            "message": validation["message"],
+            "failed_step": validation.get("step_id"),
+            "step_results": [],
+        }
+
+    validated_plan = validation["plan"]
+    steps = validated_plan["steps"]
+
+    # 2. Prevent unconfirmed write workflows.
+
+    if (
+        validation["requires_confirmation"]
+        and confirmed is not True
+    ):
+        return {
+            "kind": "workflow_plan",
+            "status": "confirmation_required",
+            "plan": validated_plan,
+            "executed": False,
+            "step_results": [],
+            "message": (
+                "Please approve the complete workflow "
+                "before execution."
+            ),
+        }
+
+    # 3. Maintain server-side execution context.
+
+    completed_steps = {}
+    step_results = []
+
+    stopped = False
+    failed_step = None
+    uncertain = False
+    step_audit_recorded = True if audit_step is not None else None
+    audit_failed_step = None
+
+    def emit_audit(stage, event):
+        nonlocal step_audit_recorded, audit_failed_step
+
+        if audit_step is None:
+            return True
+
+        try:
+            if audit_step(stage, event) is True:
+                return True
+        except Exception:
+            logger.exception("Step-level audit recording failed.")
+
+        step_audit_recorded = False
+        if audit_failed_step is None:
+            audit_failed_step = event.get("step_id")
+        return False
+
+    def record_outcome(event):
+        step_results.append(event)
+        return emit_audit("step_execution", event)
+
+    # 4. Execute actions in validated order.
+
+    for step in steps:
+
+        step_id = step["step_id"]
+        action = step["action"]
+
+        # Stop remaining actions after any failure.
+
+        if stopped:
+
+            record_outcome({
+                "step_id": step_id,
+                "action": action,
+                "parameters": step["parameters"],
+                "status": "skipped",
+                "executed": False,
+                "message": (
+                    "Skipped because an earlier step "
+                    "did not complete successfully."
+                ),
+            })
+
+            continue
+
+        # 5. Resolve and validate runtime parameters.
+
+        try:
+            resolution = resolve_step_parameters(
+                step,
+                completed_steps,
+                current_user,
+            )
+
+        except Exception:
+
+            logger.exception(
+                "Workflow parameter resolution failed."
+            )
+
+            resolution = {
+                "valid": False,
+                "message": (
+                    "Runtime parameters could not be resolved."
+                ),
+            }
+
+        if not resolution["valid"]:
+
+            record_outcome({
+                "step_id": step_id,
+                "action": action,
+                "parameters": step["parameters"],
+                "status": "failed",
+                "executed": False,
+                "message": resolution["message"],
+            })
+
+            stopped = True
+            failed_step = step_id
+
+            continue
+
+        intent = resolution["intent"]
+
+        # Record the resolved action before calling an application handler.
+        start_recorded = emit_audit(
+            "step_start",
+            {
+                "step_id": step_id,
+                "action": action,
+                "parameters": intent["parameters"],
+                "status": "ready",
+                "executed": False,
+            },
+        )
+
+        if not start_recorded:
+            record_outcome({
+                "step_id": step_id,
+                "action": action,
+                "parameters": intent["parameters"],
+                "status": "failed",
+                "executed": False,
+                "error_code": 503,
+                "message": (
+                    "Action blocked because audit recording is unavailable."
+                ),
+            })
+            stopped = True
+            failed_step = step_id
+            continue
+
+        # 6. Dispatch read and approved write actions.
+
+        try:
+
+            if action in WRITE_ACTIONS:
+
+                if confirmed is not True:
+
+                    result = {
+                        "status": "denied",
+                        "executed": False,
+                        "message": (
+                            "Write action requires approval."
+                        ),
+                    }
+
+                else:
+
+                    result = _execute_write_action(
+                        intent,
+                        current_user,
+                    )
+
+            else:
+
+                result = execute_workflow(
+                    intent,
+                    current_user,
+                )
+
+            if not isinstance(result, dict):
+                raise ValueError("Invalid execution result")
+
+        except Exception:
+
+            logger.exception(
+                "Workflow step execution failed: %s",
+                action,
+            )
+
+            is_write = action in WRITE_ACTIONS
+
+            result = {
+                "status": (
+                    "execution_uncertain"
+                    if is_write
+                    else "failed"
+                ),
+                "executed": None if is_write else False,
+                "message": (
+                    "The step could not be completed safely."
+                ),
+            }
+
+        # 7. Record actual step outcome.
+
+        step_result = {
+            **result,
+            "step_id": step_id,
+            "action": action,
+            "parameters": intent["parameters"],
+        }
+
+        successful = (
+            step_result.get("status") == "success"
+            and step_result.get("executed") is True
+        )
+
+        # Every successful write must be independently verified.
+
+        if (
+            successful
+            and action in WRITE_ACTIONS
+            and step_result.get("verified") is not True
+        ):
+
+            step_result.update({
+                "status": "execution_uncertain",
+                "executed": None,
+                "verified": False,
+                "message": (
+                    "Write result could not be verified. "
+                    "Check database state before retrying."
+                ),
+            })
+
+            successful = False
+
+        outcome_recorded = record_outcome(step_result)
+
+        # 8. Make successful results available to dependent steps.
+
+        if successful:
+
+            completed_steps[step_id] = step_result
+
+        else:
+
+            stopped = True
+            failed_step = step_id
+
+            if (
+                step_result.get("status")
+                == "execution_uncertain"
+                or step_result.get("executed") is None
+            ):
+                uncertain = True
+
+        # Never misrepresent an executed action as unexecuted.
+        if not outcome_recorded:
+            stopped = True
+
+    # 9. Calculate complete workflow outcome.
+
+    completed_count = len(completed_steps)
+
+    if uncertain:
+
+        status = "execution_uncertain"
+        executed = None
+
+        message = (
+            "A workflow step has an uncertain outcome. "
+            "Remaining actions were stopped. "
+            "Check database state before retrying."
+        )
+
+    elif completed_count == len(steps):
+
+        status = "success"
+        executed = True
+        message = "All workflow steps completed successfully."
+
+    elif stopped:
+
+        status = (
+            "partial_failure"
+            if completed_count > 0
+            else "failed"
+        )
+
+        executed = completed_count > 0
+
+        message = (
+            "Workflow stopped before all steps completed. "
+            "Previously completed actions were not rolled back."
+        )
+
+    else:
+
+        status = "failed"
+        executed = False
+        message = "Workflow could not be completed."
+
+    if step_audit_recorded is False:
+        message += " Step-level audit recording is incomplete."
+
+    # 10. Report verification for write workflows.
+
+    has_writes = any(
+        step["action"] in WRITE_ACTIONS
+        for step in steps
+    )
+
+    verified = (
+        status == "success"
+        and all(
+            item.get("verified") is True
+            for item in step_results
+            if item["action"] in WRITE_ACTIONS
+        )
+    ) if has_writes else None
+
+    # 11. Return structured execution timeline.
+
+    return {
+        "kind": "workflow_plan",
+        "status": status,
+        "plan": validated_plan,
+        "executed": executed,
+        "verified": verified,
+        "step_count": len(steps),
+        "completed_count": completed_count,
+        "failed_step": failed_step,
+        "step_results": step_results,
+        "step_audit_recorded": step_audit_recorded,
+        "audit_failed_step": audit_failed_step,
+        "retry_allowed": (
+            not has_writes
+            and step_audit_recorded is not False
+            and status in {"failed", "partial_failure"}
+        ),
+        "message": message,
     }

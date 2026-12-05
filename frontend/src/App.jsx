@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import Login from "./Login";
 import Intelligence from "./Intelligence";
+import AuditHistory from "./AuditHistory";
 import "./App.css";
 import "./Intelligence.css";
 
@@ -566,6 +567,15 @@ function App() {
               onClick={() => setActivePage("intelligence")}
             >
               Intelligence
+            </button>
+
+            <button
+              type="button"
+              className={activePage === "audit" ? "active" : ""}
+              aria-current={activePage === "audit" ? "page" : undefined}
+              onClick={() => setActivePage("audit")}
+            >
+              Audit History
             </button>
 
             {auth.user.role === "Admin" && (
@@ -1287,6 +1297,10 @@ function App() {
               authFetch={authFetch}
               onHistoryRefresh={loadInvestigationHistory}
             />
+          )}
+
+          {activePage === "audit" && (
+            <AuditHistory key="audit-view" api={API} authFetch={authFetch} />
           )}
 
           {activePage === "users" && auth.user.role === "Admin" && (

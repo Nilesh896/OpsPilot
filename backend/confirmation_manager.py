@@ -5,6 +5,7 @@ import secrets
 import time
 
 from backend.action_validator import validate_action
+from backend.workflow_validator import validate_workflow
 
 
 CONFIRMATION_EXPIRY_SECONDS = 300
@@ -30,39 +31,111 @@ def hash_token(token):
     ).hexdigest()
 
 
+def denied(message):
+    return {
+        "status": "denied",
+        "message": message,
+    }
+
+
+# Validate either a single action or a complete workflow.
+
+def validate_confirmation_payload(payload, current_user):
+
+    if not isinstance(payload, dict):
+        return {
+            "valid": False,
+            "message": "Invalid confirmation payload.",
+        }
+
+    # Multi-step workflow validation
+
+    if payload.get("kind") == "workflow_plan":
+
+        validation = validate_workflow(
+            payload,
+            current_user
+        )
+
+        if not validation["valid"]:
+            return {
+                "valid": False,
+                "message": validation["message"],
+            }
+
+        return {
+            "valid": True,
+            "payload": validation["plan"],
+            "requires_confirmation":
+                validation["requires_confirmation"],
+        }
+
+    # Existing single-action validation
+
+    validation = validate_action(
+        payload,
+        current_user
+    )
+
+    if not validation["valid"]:
+        return {
+            "valid": False,
+            "message": validation["message"],
+        }
+
+    return {
+        "valid": True,
+        "payload": {
+            "status": "ready",
+            "action": validation["action"],
+            "parameters": validation["parameters"],
+        },
+        "requires_confirmation":
+            validation["requires_confirmation"],
+    }
+
+
 def create_confirmation(
     conn, intent, current_user, *, workflow_id=None
 ):
 
-    validation = validate_action(intent, current_user)
+    # 1. Validate the entire requested operation.
+
+    validation = validate_confirmation_payload(
+        intent,
+        current_user
+    )
 
     if not validation["valid"]:
-        return {
-            "status": "denied",
-            "message": validation["message"],
-        }
+        return denied(validation["message"])
 
     if not validation["requires_confirmation"]:
         return {
             "status": "not_required",
-            "message": "This action does not require confirmation.",
+            "message": (
+                "This operation does not require confirmation."
+            ),
         }
 
-    token = secrets.token_urlsafe(32)
-    now = int(time.time())
-    expires_at = now + CONFIRMATION_EXPIRY_SECONDS
+    # 2. Generate a secure single-use token.
 
-    # Store the validated action, not an editable client payload.
-    stored_intent = {
-        "status": "ready",
-        "action": validation["action"],
-        "parameters": validation["parameters"],
-    }
+    token = secrets.token_urlsafe(32)
+
+    now = int(time.time())
+
+    expires_at = (
+        now + CONFIRMATION_EXPIRY_SECONDS
+    )
+
+    # 3. Store only the validated server-side payload.
+
+    stored_intent = validation["payload"]
 
     if workflow_id is not None:
         stored_intent["workflow_id"] = workflow_id
 
     with conn:
+
         conn.execute("""
             INSERT INTO workflow_confirmations (
                 token_hash,
@@ -80,18 +153,43 @@ def create_confirmation(
             expires_at,
         ))
 
-    return {
+    # 4. Build confirmation response.
+
+    response = {
         "status": "confirmation_required",
         "confirmation_token": token,
-        "action": validation["action"],
-        "parameters": validation["parameters"],
         "expires_in": CONFIRMATION_EXPIRY_SECONDS,
         "executed": False,
-        "message": "Please confirm this operation.",
     }
+
+    # Complete workflow preview
+
+    if stored_intent.get("kind") == "workflow_plan":
+
+        response.update({
+            "kind": "workflow_plan",
+            "plan": stored_intent,
+            "message": (
+                "Review and confirm the complete workflow."
+            ),
+        })
+
+    # Existing single-action preview
+
+    else:
+
+        response.update({
+            "action": stored_intent["action"],
+            "parameters": stored_intent["parameters"],
+            "message": "Please confirm this operation.",
+        })
+
+    return response
 
 
 def consume_confirmation(conn, token, current_user):
+
+    # 1. Validate confirmation request.
 
     if (
         not isinstance(token, str)
@@ -99,17 +197,15 @@ def consume_confirmation(conn, token, current_user):
         or not isinstance(current_user, dict)
         or type(current_user.get("id")) is not int
     ):
-        return {
-            "status": "denied",
-            "message": "Invalid confirmation request.",
-        }
+        return denied("Invalid confirmation request.")
 
     token_hash = hash_token(token)
     now = int(time.time())
 
+    # 2. Atomically claim a valid unused token.
+
     with conn:
 
-        # Atomically claim a valid, unused token.
         cursor = conn.execute("""
             UPDATE workflow_confirmations
             SET used_at = ?
@@ -125,13 +221,10 @@ def consume_confirmation(conn, token, current_user):
         ))
 
         if cursor.rowcount != 1:
-            return {
-                "status": "denied",
-                "message": (
-                    "Confirmation is invalid, expired, "
-                    "already used, or belongs to another user."
-                ),
-            }
+            return denied(
+                "Confirmation is invalid, expired, "
+                "already used, or belongs to another user."
+            )
 
         row = conn.execute("""
             SELECT intent_json
@@ -139,26 +232,51 @@ def consume_confirmation(conn, token, current_user):
             WHERE token_hash = ?
         """, (token_hash,)).fetchone()
 
+    # 3. Retrieve the original approved payload.
+
+    if row is None:
+        return denied(
+            "Stored confirmation could not be retrieved."
+        )
+
+    try:
         intent = json.loads(row[0])
 
-    # Revalidate using the current authenticated user's role.
-    validation = validate_action(intent, current_user)
+    except (TypeError, ValueError):
+        return denied(
+            "Stored confirmation is invalid."
+        )
+
+    # 4. Revalidate current identity and permissions.
+
+    validation = validate_confirmation_payload(
+        intent,
+        current_user
+    )
 
     if not validation["valid"]:
-        return {
-            "status": "denied",
-            "message": validation["message"],
-        }
+        return denied(validation["message"])
 
     if not validation["requires_confirmation"]:
-        return {
-            "status": "denied",
-            "message": "Invalid confirmation action.",
-        }
+        return denied("Invalid confirmation operation.")
+
+    # 5. Use the newly validated canonical payload.
+
+    validated_intent = validation["payload"]
+
+    # Preserve the server-generated audit reference.
+
+    if "workflow_id" in intent:
+        validated_intent["workflow_id"] = (
+            intent["workflow_id"]
+        )
+
+    # 6. Return approved operation.
+    # Confirmation itself does not execute any action.
 
     return {
         "status": "confirmed",
-        "intent": intent,
+        "intent": validated_intent,
         "executed": False,
         "message": "Confirmation successfully verified.",
     }
