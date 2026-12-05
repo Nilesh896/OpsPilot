@@ -161,7 +161,12 @@ def initialize_database():
 
 @app.on_event("startup")
 def startup_event():
+    from backend.intelligence_api import (
+        initialize_intelligence_tables
+    )
+
     initialize_database()
+    initialize_intelligence_tables(get_db)
 
 
 @app.post("/api/auth/login")
@@ -580,7 +585,7 @@ def investigate(
 
         result = investigate_transaction(transaction)
 
-        conn.execute(
+        cursor = conn.execute(
             """
             INSERT INTO investigation_history (
                 transaction_id,
@@ -597,9 +602,10 @@ def investigate(
         conn.commit()
 
         return {
-            "transaction_id": transaction_id,
-            "investigation": result
-        }
+    "transaction_id": transaction_id,
+    "investigation_id": cursor.lastrowid,
+    "investigation": result
+}
 
     finally:
         conn.close()
@@ -733,3 +739,13 @@ def update_investigation_status(
 
     finally:
         conn.close()
+from backend.intelligence_api import (
+    create_intelligence_router
+)
+
+app.include_router(
+    create_intelligence_router(
+        get_db,
+        require_roles
+    )
+)

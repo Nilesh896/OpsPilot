@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -22,7 +22,9 @@ import {
   X,
 } from "lucide-react";
 import Login from "./Login";
+import Intelligence from "./Intelligence";
 import "./App.css";
+import "./Intelligence.css";
 
 const API = "http://127.0.0.1:8000";
 const PAGE_SIZE = 10;
@@ -100,13 +102,13 @@ function App() {
     setAuth(authData);
   }
 
-  function handleLogout() {
+  const handleLogout = useCallback(() => {
     sessionStorage.removeItem("transvigil_auth");
     setActivePage("dashboard");
     setAuth(null);
-  }
+  }, []);
 
-  async function authFetch(url, options = {}) {
+  const authFetch = useCallback(async (url, options = {}) => {
     const response = await fetch(url, {
       ...options,
       headers: {
@@ -121,7 +123,7 @@ function App() {
     }
 
     return response;
-  }
+  }, [auth, handleLogout]);
 
   const formatNumber = (value) =>
     new Intl.NumberFormat("en-IN", {
@@ -141,7 +143,7 @@ function App() {
     });
   };
 
-  async function loadDashboard() {
+  const loadDashboard = useCallback(async () => {
     const response = await authFetch(`${API}/api/dashboard`);
 
     if (!response.ok) {
@@ -149,9 +151,9 @@ function App() {
     }
 
     setDashboard(await response.json());
-  }
+  }, [authFetch]);
 
-  async function loadTransactions() {
+  const loadTransactions = useCallback(async () => {
     const params = new URLSearchParams({
       limit: String(PAGE_SIZE),
       offset: String(page * PAGE_SIZE),
@@ -175,10 +177,18 @@ function App() {
 
     setTransactions(data.transactions);
     setTotal(data.total ?? data.count);
-  }
+  }, [
+    authFetch,
+    page,
+    search,
+    type,
+    fraudOnly,
+    minAmount,
+    maxAmount,
+  ]);
 
   // Fetch investigation history
-  async function loadInvestigationHistory() {
+  const loadInvestigationHistory = useCallback(async () => {
     setHistoryLoading(true);
     setHistoryError("");
 
@@ -209,18 +219,18 @@ function App() {
     } finally {
       setHistoryLoading(false);
     }
-  }
+  }, [authFetch, historyPage, historyTransactionId]);
 
-  async function checkBackendHealth() {
+  const checkBackendHealth = useCallback(async () => {
     try {
       const response = await fetch(`${API}/health`);
       setBackendConnected(response.ok);
-    } catch (err) {
+    } catch {
       setBackendConnected(false);
     }
-  }
+  }, []);
 
-  async function loadUsers() {
+  const loadUsers = useCallback(async () => {
     const response = await authFetch(`${API}/api/users`);
 
     if (!response.ok) {
@@ -229,7 +239,7 @@ function App() {
 
     const data = await response.json();
     setUsers(data.users ?? []);
-  }
+  }, [authFetch]);
 
   async function handleCreateUser(e) {
     e.preventDefault();
@@ -387,9 +397,9 @@ function App() {
   }
 
   useEffect(() => {
-    async function initialize() {
-      if (!auth) return;
+    if (!auth) return;
 
+    async function initialize() {
       try {
         await loadDashboard();
       } catch (err) {
@@ -400,12 +410,12 @@ function App() {
     }
 
     initialize();
-  }, [auth]);
+  }, [auth, loadDashboard]);
 
   useEffect(() => {
-    async function updateTransactions() {
-      if (!auth) return;
+    if (!auth) return;
 
+    async function updateTransactions() {
       try {
         await loadTransactions();
       } catch (err) {
@@ -414,16 +424,24 @@ function App() {
     }
 
     updateTransactions();
-  }, [auth, search, type, fraudOnly, minAmount, maxAmount, page]);
+  }, [auth, loadTransactions]);
 
   useEffect(() => {
     if (!auth) return;
 
-    loadInvestigationHistory();
-  }, [auth, historyPage, historyTransactionId]);
+    const timer = setTimeout(() => {
+      loadInvestigationHistory();
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [auth, loadInvestigationHistory]);
 
   useEffect(() => {
-    if (!auth || auth.user.role !== "Admin" || activePage !== "users") {
+    if (
+      !auth ||
+      auth.user.role !== "Admin" ||
+      activePage !== "users"
+    ) {
       return;
     }
 
@@ -440,16 +458,24 @@ function App() {
       }
     }
 
-    fetchUsers();
-  }, [auth, activePage]);
+    const timer = setTimeout(fetchUsers, 0);
+
+    return () => clearTimeout(timer);
+  }, [auth, activePage, loadUsers]);
 
   useEffect(() => {
-    checkBackendHealth();
+    const timer = setTimeout(checkBackendHealth, 0);
 
-    const interval = setInterval(checkBackendHealth, 10000);
+    const interval = setInterval(
+      checkBackendHealth,
+      10000
+    );
 
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+    };
+  }, [checkBackendHealth]);
 
   function resetFilters() {
     setSearch("");
@@ -522,12 +548,38 @@ function App() {
       <div className="app-workspace">
         <header className="editorial-header">
           <div className="editorial-wordmark">transvigil<span>.</span></div>
+
           <nav className="editorial-nav" aria-label="Primary Navigation">
-            <button type="button" className={activePage === "dashboard" ? "active" : ""} aria-current={activePage === "dashboard" ? "page" : undefined} onClick={() => setActivePage("dashboard")}>Overview</button>
+            <button
+              type="button"
+              className={activePage === "dashboard" ? "active" : ""}
+              aria-current={activePage === "dashboard" ? "page" : undefined}
+              onClick={() => setActivePage("dashboard")}
+            >
+              Overview
+            </button>
+
+            <button
+              type="button"
+              className={activePage === "intelligence" ? "active" : ""}
+              aria-current={activePage === "intelligence" ? "page" : undefined}
+              onClick={() => setActivePage("intelligence")}
+            >
+              Intelligence
+            </button>
+
             {auth.user.role === "Admin" && (
-              <button type="button" className={activePage === "users" ? "active" : ""} aria-current={activePage === "users" ? "page" : undefined} onClick={() => setActivePage("users")}>User management</button>
+              <button
+                type="button"
+                className={activePage === "users" ? "active" : ""}
+                aria-current={activePage === "users" ? "page" : undefined}
+                onClick={() => setActivePage("users")}
+              >
+                User management
+              </button>
             )}
           </nav>
+
           <div className="editorial-account">
             <span className={`status ${backendConnected ? "connected" : "disconnected"}`}>
               <span className="status-dot" />{backendConnected ? "Connected" : "Disconnected"}
@@ -1228,6 +1280,15 @@ function App() {
             </div>
           )}
 
+          {activePage === "intelligence" && (
+            <Intelligence
+              key="intelligence-view"
+              api={API}
+              authFetch={authFetch}
+              onHistoryRefresh={loadInvestigationHistory}
+            />
+          )}
+
           {activePage === "users" && auth.user.role === "Admin" && (
             <div className="page-transition" key="users-view">
               <div className="page-intro">
@@ -1437,8 +1498,8 @@ function App() {
                                   <button
                                     type="button"
                                     className={`status-action-btn ${user.is_active
-                                        ? "deactivate"
-                                        : "activate"
+                                      ? "deactivate"
+                                      : "activate"
                                       }`}
                                     onClick={() =>
                                       handleUserStatusChange(

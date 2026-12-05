@@ -1,0 +1,656 @@
+/* ==========================================================
+   TransVigil Intelligence — Editorial Fintech
+   Scoped styles using the existing design system
+   ========================================================== */
+
+.intelligence-page {
+    min-width: 0;
+    color: var(--tv-text-primary);
+}
+
+/* Page introduction */
+
+.intelligence-page .page-intro {
+    align-items: flex-end;
+}
+
+.intelligence-page .page-intro h2 {
+    font-family: var(--tv-serif);
+    font-weight: 400;
+    letter-spacing: -0.045em;
+}
+
+.intel-security {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--tv-success);
+    font-size: 12px;
+    padding-bottom: 4px;
+}
+
+/* Main command workspace */
+
+.intel-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    gap: 40px;
+    padding: 30px 0;
+    border-bottom: 1px solid var(--tv-border);
+}
+
+.intel-command-section {
+    min-width: 0;
+}
+
+.intel-command-section h3 {
+    font-family: var(--tv-serif);
+    font-size: clamp(25px, 2.6vw, 36px);
+    font-weight: 400;
+    line-height: 1.2;
+    letter-spacing: -0.035em;
+    margin: 10px 0 24px;
+}
+
+/* Instruction input */
+
+.intel-command-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.intel-command-form label {
+    color: var(--tv-text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.intel-command-form textarea {
+    width: 100%;
+    min-height: 145px;
+    padding: 17px 18px;
+    background: var(--tv-surface);
+    color: var(--tv-text-primary);
+    border: 1px solid var(--tv-border-strong);
+    border-radius: var(--tv-radius-md);
+    font-family: var(--tv-sans);
+    font-size: 15px;
+    line-height: 1.7;
+    resize: vertical;
+    outline: none;
+    transition: border-color 0.15s ease;
+}
+
+.intel-command-form textarea::placeholder {
+    color: var(--tv-text-muted);
+}
+
+.intel-command-form textarea:focus {
+    border-color: var(--tv-accent);
+    box-shadow: 0 0 0 2px var(--tv-accent-soft);
+}
+
+.intel-command-form textarea:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+.intel-command-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.intel-command-footer small {
+    color: var(--tv-text-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.intel-command-footer .btn-primary {
+    min-height: 40px;
+    padding: 0 18px;
+}
+
+/* Suggested commands */
+
+.intel-suggestions {
+    min-width: 0;
+    padding-left: 30px;
+    border-left: 1px solid var(--tv-border);
+}
+
+.intel-suggestions>.editorial-kicker {
+    display: block;
+    margin-bottom: 12px;
+}
+
+.intel-suggestion {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    padding: 14px 0;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--tv-border);
+    color: var(--tv-text-primary);
+    cursor: pointer;
+}
+
+.intel-suggestion>span {
+    min-width: 0;
+}
+
+.intel-suggestion strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.intel-suggestion small {
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--tv-text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.intel-suggestion svg {
+    color: var(--tv-accent);
+    flex-shrink: 0;
+    transition: transform 0.15s ease;
+}
+
+.intel-suggestion:hover:not(:disabled) strong {
+    color: var(--tv-accent);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+.intel-suggestion:hover:not(:disabled) svg {
+    transform: translate(2px, -2px);
+}
+
+.intel-suggestion:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* Execution result workspace */
+
+.intelligence-page .intel-result-section {
+    margin-top: 0;
+    padding-top: 28px;
+}
+
+.intel-result-section .panel-header h2 {
+    margin-top: 8px;
+    font-family: var(--tv-serif);
+    font-weight: 400;
+    letter-spacing: -0.03em;
+}
+
+/* Empty state */
+
+.intel-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 220px;
+    padding: 34px 20px;
+    border: 1px dashed var(--tv-border-strong);
+    border-radius: var(--tv-radius-md);
+    text-align: center;
+}
+
+.intel-empty svg {
+    color: var(--tv-text-muted);
+    margin-bottom: 16px;
+}
+
+.intel-empty h3 {
+    font-family: var(--tv-serif);
+    font-size: 24px;
+    font-weight: 400;
+    margin-bottom: 6px;
+}
+
+.intel-empty p {
+    max-width: 380px;
+    color: var(--tv-text-secondary);
+    font-size: 13px;
+}
+
+/* Workflow responses */
+
+.intel-response {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+}
+
+.intel-outcome {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 17px 18px;
+    background: var(--tv-surface);
+    border: 1px solid var(--tv-border);
+    border-left: 3px solid var(--tv-border-strong);
+    border-radius: var(--tv-radius-sm);
+}
+
+.intel-outcome svg {
+    flex-shrink: 0;
+    margin-top: 3px;
+    color: var(--tv-text-secondary);
+}
+
+.intel-outcome h3 {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.intel-outcome p {
+    margin-top: 4px;
+    color: var(--tv-text-secondary);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.intel-outcome.success {
+    border-left-color: var(--tv-success);
+}
+
+.intel-outcome.success svg {
+    color: var(--tv-success);
+}
+
+.intel-outcome.confirmation_required,
+.intel-outcome.clarification_required,
+.intel-outcome.execution_uncertain {
+    border-left-color: var(--tv-warning);
+}
+
+.intel-outcome.confirmation_required svg,
+.intel-outcome.clarification_required svg,
+.intel-outcome.execution_uncertain svg {
+    color: var(--tv-warning);
+}
+
+.intel-outcome.denied,
+.intel-outcome.failed {
+    border-left-color: var(--tv-danger);
+}
+
+.intel-outcome.denied svg,
+.intel-outcome.failed svg {
+    color: var(--tv-danger);
+}
+
+/* Interpreted action and parameters */
+
+.intelligence-page .details-grid {
+    gap: 1px;
+    background: var(--tv-border);
+    border: 1px solid var(--tv-border);
+    border-radius: var(--tv-radius-md);
+    overflow: hidden;
+}
+
+.intelligence-page .detail-item {
+    min-width: 0;
+    padding: 15px 17px;
+    border-radius: 0;
+    background: var(--tv-surface);
+}
+
+.intelligence-page .detail-item span {
+    text-transform: capitalize;
+}
+
+.intelligence-page .detail-item strong {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+/* Human confirmation */
+
+.intel-confirmation {
+    padding: 22px;
+    border: 1px solid var(--tv-accent-border);
+    border-radius: var(--tv-radius-md);
+    background: var(--tv-surface);
+}
+
+.intel-confirmation h3 {
+    font-family: var(--tv-serif);
+    font-size: 27px;
+    font-weight: 400;
+    letter-spacing: -0.025em;
+}
+
+.intel-confirmation p {
+    margin-top: 8px;
+    max-width: 650px;
+    color: var(--tv-text-secondary);
+    font-size: 13.5px;
+    line-height: 1.65;
+}
+
+.intel-confirmation small {
+    display: block;
+    margin-top: 10px;
+    color: var(--tv-warning);
+    font-size: 12px;
+}
+
+.intel-confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-top: 18px;
+    margin-top: 18px;
+    border-top: 1px solid var(--tv-border);
+}
+
+.intel-confirm-actions button {
+    min-height: 40px;
+}
+
+/* Dashboard workflow results */
+
+.intel-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-top: 1px solid var(--tv-border);
+    border-bottom: 1px solid var(--tv-border);
+}
+
+.intel-metric {
+    min-width: 0;
+    padding: 20px 18px;
+    border-right: 1px solid var(--tv-border);
+}
+
+.intel-metric:last-child {
+    border-right: 0;
+}
+
+.intel-metric span {
+    display: block;
+    color: var(--tv-text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    font-size: 11px;
+}
+
+.intel-metric strong {
+    display: block;
+    margin-top: 10px;
+    font-family: var(--tv-serif);
+    font-size: clamp(25px, 3vw, 43px);
+    font-weight: 400;
+    line-height: 1.1;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+/* Results tables */
+
+.intelligence-page .table-wrap {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.intelligence-page .table-wrap table {
+    min-width: 0;
+}
+
+.intelligence-page .table-wrap th,
+.intelligence-page .table-wrap td {
+    padding: 13px 16px;
+}
+
+.intelligence-page .result-count {
+    margin-bottom: -8px;
+}
+
+/* Risk investigation results */
+
+.intelligence-page .risk-result {
+    background: var(--tv-surface);
+    border: 1px solid var(--tv-border);
+    border-radius: var(--tv-radius-md);
+    padding: 24px;
+    margin-top: 0;
+}
+
+.intel-risk-score {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin: 14px 0;
+}
+
+.intel-risk-score>strong {
+    color: var(--tv-text-primary);
+    font-family: var(--tv-serif);
+    font-size: clamp(46px, 6vw, 76px);
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: -0.055em;
+    font-variant-numeric: tabular-nums;
+}
+
+.intelligence-page .score-bar-track.wide {
+    height: 7px;
+}
+
+.intel-recommendation {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    padding-top: 18px;
+    margin-top: 20px;
+    border-top: 1px solid var(--tv-border);
+    font-size: 13px;
+}
+
+.intel-recommendation span {
+    color: var(--tv-text-secondary);
+}
+
+.intel-recommendation strong {
+    color: var(--tv-accent);
+}
+
+/* Execution and verification metadata */
+
+.intel-execution-meta {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-top: 1px solid var(--tv-border);
+    border-bottom: 1px solid var(--tv-border);
+}
+
+.intel-execution-meta>div {
+    padding: 16px;
+    border-right: 1px solid var(--tv-border);
+}
+
+.intel-execution-meta>div:last-child {
+    border-right: 0;
+}
+
+.intel-execution-meta span {
+    display: block;
+    color: var(--tv-text-secondary);
+    font-size: 12px;
+}
+
+.intel-execution-meta strong {
+    display: block;
+    margin-top: 5px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.intel-workflow-reference {
+    color: var(--tv-text-muted);
+    font-family: var(--tv-mono);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
+/* Footer */
+
+.intel-footer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 22px 0;
+    border-top: 1px solid var(--tv-border);
+    color: var(--tv-text-secondary);
+    font-size: 12px;
+}
+
+.intel-footer svg {
+    color: var(--tv-success);
+}
+
+.intelligence-page>.alert-banner {
+    margin: 20px 0 0;
+}
+
+/* Responsive layout */
+
+@media (max-width: 900px) {
+    .intel-workspace {
+        grid-template-columns: 1fr;
+        gap: 26px;
+    }
+
+    .intel-suggestions {
+        padding: 22px 0 0;
+        border-left: 0;
+        border-top: 1px solid var(--tv-border);
+    }
+
+    .intel-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .intel-metric:nth-child(2) {
+        border-right: 0;
+    }
+
+    .intel-metric:nth-child(-n + 2) {
+        border-bottom: 1px solid var(--tv-border);
+    }
+}
+
+@media (max-width: 600px) {
+    .intel-workspace {
+        padding: 24px 0;
+    }
+
+    .intel-command-section h3 {
+        font-size: 28px;
+    }
+
+    .intel-command-form textarea {
+        font-size: 14px;
+        min-height: 130px;
+        padding: 14px;
+    }
+
+    .intel-confirmation {
+        padding: 17px;
+    }
+
+    .intel-confirm-actions {
+        flex-direction: column;
+    }
+
+    .intel-confirm-actions button {
+        width: 100%;
+    }
+
+    .intel-execution-meta {
+        grid-template-columns: 1fr;
+    }
+
+    .intel-execution-meta>div {
+        border-right: 0;
+        border-bottom: 1px solid var(--tv-border);
+    }
+
+    .intel-execution-meta>div:last-child {
+        border-bottom: 0;
+    }
+
+    .intelligence-page .risk-result {
+        padding: 18px;
+    }
+
+    .intel-metric {
+        padding: 16px 12px;
+    }
+
+    .intel-metric strong {
+        font-size: 28px;
+    }
+
+    .intel-security {
+        font-size: 11px;
+    }
+
+    .intel-footer {
+        text-align: center;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .intelligence-page *,
+    .intelligence-page *::before,
+    .intelligence-page *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+/* Intelligence — detail grid refinement */
+
+.intelligence-page .details-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.intelligence-page .details-grid>.detail-item:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+
+@media (max-width: 600px) {
+    .intelligence-page .details-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Intelligence — result scroll positioning */
+
+.intelligence-page .intel-result-section {
+    scroll-margin-top: 24px;
+}
