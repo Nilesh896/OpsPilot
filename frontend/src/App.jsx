@@ -27,7 +27,7 @@ import AuditHistory from "./AuditHistory";
 import "./App.css";
 import "./Intelligence.css";
 
-const API = "http://127.0.0.1:8000";
+const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const PAGE_SIZE = 10;
 
 const CHART_COLORS = ["#A5B29B", "#304C3B", "#A6533C", "#C4AD78", "#A8A396"];
